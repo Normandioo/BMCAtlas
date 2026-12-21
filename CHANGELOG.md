@@ -1,3 +1,7 @@
+## 1.9.2
+
+- Fixed the minimap not showing for players who keep a debug entry (fps, coordinates...) pinned on the screen: it now hides only while the F3 screen itself is open
+
 ## 1.9.1
 
 - Click a news picture to see it full screen at its original resolution (click or Esc to close)
