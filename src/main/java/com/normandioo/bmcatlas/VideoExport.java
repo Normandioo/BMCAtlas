@@ -1,6 +1,5 @@
 package com.normandioo.bmcatlas;
 
-import com.mojang.blaze3d.platform.NativeImage;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 
@@ -58,9 +57,13 @@ final class VideoExport {
     private volatile String asyncFailure;
 
     private final String codec;
+    private final boolean perfWas = Perf.on;   // the map's own timers run during the export, for the summary
+    // timing counters for the summary in the log (what the export spent its time on)
+    private long calls, gapNs, lastCall, waitPending, waitRoom, waitSettle, waitLoading, cropTotal, writeTotal;
 
     VideoExport(ReplayEditor ed, String ffmpeg, String codec) {
         this.codec = codec;
+        Perf.on = true;
         this.ed = ed;
         this.fps = ed.project.fps;
         this.ffmpeg = ffmpeg;
@@ -127,6 +130,7 @@ final class VideoExport {
     }
 
     private void restore() {
+        Perf.on = perfWas;
         MapClock.setAnim(Long.MIN_VALUE);
         MapPanels.viewX = savedX;
         MapPanels.viewZ = savedZ;
@@ -137,6 +141,10 @@ final class VideoExport {
     /** Start of a map frame (guiW: the map's width in its own units): sets what frame k shows, or keeps waiting. */
     void beforeFrame(int guiW) {
         if (!running()) return;
+        long t0 = System.nanoTime();
+        if (lastCall != 0) gapNs += t0 - lastCall;
+        lastCall = t0;
+        calls++;
         if (asyncFailure != null) {
             fail(asyncFailure);
             return;
@@ -154,6 +162,7 @@ final class VideoExport {
         long nowMs = System.currentTimeMillis();
         if (pending) {
             if (nowMs - pendingSince > CAPTURE_MAX_MS) fail("The game did not take the capture.");
+            waitPending++;
             return;
         }
         if (inFlight.get() > 0 && nowMs - Math.max(lastArrival, pendingSince) > CAPTURE_MAX_MS) {
@@ -172,16 +181,22 @@ final class VideoExport {
                 return;
             }
             outputs.add(worker.output());
+            cropTotal += worker.cropNs;
+            writeTotal += worker.writeNs;
             worker = null;
             pass++;
             if (pass >= passes.size()) {
                 stage = Stage.DONE;
+                logSummary();
                 message = "Done: " + outputs.size() + (outputs.size() == 1 ? " video" : " videos") + " in " + outDir;
                 restore();
             }
             return;
         }
-        if (!worker.room(inFlight.get())) return;
+        if (!worker.room(inFlight.get())) {
+            waitRoom++;
+            return;
+        }
 
         long t = ExportPlan.timeAt(p, k, fps);
         boolean start = ExportPlan.clipStart(p, k, fps);
@@ -198,13 +213,35 @@ final class VideoExport {
 
         // before a clip: let the terrain and images of its area load; while the camera moves: whenever regions are still read
         long now = System.currentTimeMillis();
-        if (settle.wait(k, start, MapData.loading() || RemoteImages.pending() > 0, now)) return;
+        if (settle.wait(k, start, MapData.loading() || RemoteImages.pending() > 0, now)) {
+            waitSettle++;
+            return;
+        }
         if (MapData.loading()) {
             if (loadingSince == 0) loadingSince = now;
-            if (now - loadingSince < LOADING_MAX_MS) return;
+            if (now - loadingSince < LOADING_MAX_MS) {
+                waitLoading++;
+                return;
+            }
         }
         loadingSince = 0;
         captureThisFrame = true;
+    }
+
+    /** Where the export spent its time, written to the game log when it ends (to find what limits its speed). */
+    private void logSummary() {
+        long frames = Math.max(1, framesDone), c = Math.max(1, calls);
+        long elapsed = System.currentTimeMillis() - startedAt;
+        BmcAtlasClient.LOG.info("Video export summary: {} frames in {} s = {} frames/s; game frames {}; one game frame {} ms (draw + waits); "
+                        + "game frames that waited: capture pending {}, encoder queue full {}, terrain/images settling {}, loading {}; "
+                        + "per captured frame: cut {} ms, write to ffmpeg {} ms (encoder thread); {}x{} {} fps, encoder {}",
+                framesDone, elapsed / 1000, elapsed == 0 ? 0 : framesDone * 1000 / elapsed, calls, String.format("%.1f", gapNs / 1e6 / c),
+                waitPending, waitRoom, waitSettle, waitLoading,
+                String.format("%.1f", cropTotal / 1e6 / frames),
+                String.format("%.1f", writeTotal / 1e6 / frames), ow, oh, fps, codec);
+        StringBuilder parts = new StringBuilder();
+        for (var e : Perf.values().entrySet()) parts.append(e.getKey()).append(' ').append(String.format("%.1f", e.getValue()[0])).append(" ms, ");
+        BmcAtlasClient.LOG.info("Video export map timers (smoothed, per drawn frame): {}", parts);
     }
 
     private boolean openPass() {
@@ -240,20 +277,18 @@ final class VideoExport {
         Compat.afterFrame(mc, () -> {
             inFlight.incrementAndGet();
             try {
-                Compat.grabFrame(mc, (NativeImage img) -> {
+                Compat.grabFrame(mc, (px, iw, ih) -> {
                     try {
                         if (!running() || w != worker) return;
-                        int iw = img.getWidth(), ih = img.getHeight();
                         if (iw != fbW || ih != fbH) {
                             asyncFailure = "The captured frame is " + iw + "x" + ih + ", not " + fbW + "x" + fbH + ".";
                             return;
                         }
-                        w.add(new EncodeWorker.Frame(Compat.pixels(img), iw, ih, rx, ry, rw, rh));
+                        w.add(new EncodeWorker.Frame(px, iw, ih, rx, ry, rw, rh));
                         framesDone++;
                     } catch (RuntimeException e) {
                         asyncFailure = "Capture failed: " + e;
                     } finally {
-                        img.close();
                         lastArrival = System.currentTimeMillis();
                         inFlight.decrementAndGet();
                     }

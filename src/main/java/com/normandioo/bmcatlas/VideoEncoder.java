@@ -1,6 +1,9 @@
 package com.normandioo.bmcatlas;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.IntBuffer;
 import java.nio.file.Path;
 
 /**
@@ -30,16 +33,12 @@ interface VideoEncoder {
      */
     static byte[] crop(int[] abgr, int w, int h, int x0, int y0, int ow, int oh) {
         byte[] out = new byte[ow * oh * 4];
-        int o = 0;
+        IntBuffer rgba = ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer();
+        int[] line = new int[ow];
         for (int y = 0; y < oh; y++) {
             int row = (y0 + y) * w + x0;
-            for (int x = 0; x < ow; x++) {
-                int v = abgr[row + x];
-                out[o++] = (byte) v;
-                out[o++] = (byte) (v >> 8);
-                out[o++] = (byte) (v >> 16);
-                out[o++] = (byte) 0xFF;
-            }
+            for (int x = 0; x < ow; x++) line[x] = abgr[row + x] | 0xFF000000;
+            rgba.put(line);
         }
         return out;
     }

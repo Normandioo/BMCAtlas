@@ -15,6 +15,7 @@ RENAMES = [
     (r"\.drawString\(", ".text("),
     (r"public void render\(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta\)",
      "public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta)"),
+    (r"\brenderBackground\(", "extractBackground("),
     (r"\.render\(g, mouseX, mouseY, delta\)", ".extractRenderState(g, mouseX, mouseY, delta)"),
 ]
 
@@ -43,4 +44,8 @@ text = meta.read_text(encoding="utf-8")
 text = text.replace('"minecraft": "~1.21.11"', '"minecraft": ">=26.1"').replace('"java": ">=21"', '"java": ">=25"')
 assert '">=26.1"' in text and '">=25"' in text, "fabric.mod.json: dependencies not found"
 meta.write_text(text, encoding="utf-8")
+mixins = root / "src/main/resources/bmcatlas.mixins.json"
+text = mixins.read_text(encoding="utf-8")
+assert "JAVA_21" in text, "bmcatlas.mixins.json: compatibility level not found"
+mixins.write_text(text.replace("JAVA_21", "JAVA_25"), encoding="utf-8")
 print("ported to Minecraft", mc)

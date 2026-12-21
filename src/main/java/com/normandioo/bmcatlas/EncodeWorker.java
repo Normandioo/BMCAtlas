@@ -21,6 +21,8 @@ final class EncodeWorker {
     private volatile Throwable error;
     private volatile boolean done;
     private volatile long written;
+    /** Time spent cutting and writing frames (nanoseconds), for the export summary. */
+    volatile long cropNs, writeNs;
 
     EncodeWorker(VideoEncoder encoder) {
         this.encoder = encoder;
@@ -48,7 +50,12 @@ final class EncodeWorker {
                 }
                 Frame f = (Frame) o;
                 if (f.ow() != w || f.oh() != h) throw new IllegalStateException("the frame size changed");
-                encoder.frame(VideoEncoder.crop(f.abgr(), f.w(), f.h(), f.x0(), f.y0(), f.ow(), f.oh()));
+                long a = System.nanoTime();
+                byte[] cut = VideoEncoder.crop(f.abgr(), f.w(), f.h(), f.x0(), f.y0(), f.ow(), f.oh());
+                long b = System.nanoTime();
+                encoder.frame(cut);
+                cropNs += b - a;
+                writeNs += System.nanoTime() - b;
                 written++;
             }
         } catch (Throwable e) {

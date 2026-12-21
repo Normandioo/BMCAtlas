@@ -162,6 +162,12 @@ public class MapScreen extends MapEditor {
 
     // ----------------------------------------------------------------- render
 
+    /** The map covers it all: an export does not spend time on the blurred background. */
+    @Override
+    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float delta) {
+        if (!exportBusy()) super.renderBackground(g, mouseX, mouseY, delta);
+    }
+
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
         // the whole screen is drawn in a virtual size (menu size setting, or automatic from the resolution)
@@ -345,7 +351,9 @@ public class MapScreen extends MapEditor {
         drawMap(g, mouseX, mouseY);
         Perf.end("map total");
         if (editing()) {   // the replay editor: the map, then its own timeline instead of the menus
+            Perf.begin("editor");
             drawEditor(g, mouseX, mouseY);
+            Perf.end("editor");
             if (!exportBusy()) {
                 drawSearch(g, mouseX, mouseY, delta);
                 drawTooltip(g, mouseX, mouseY);
