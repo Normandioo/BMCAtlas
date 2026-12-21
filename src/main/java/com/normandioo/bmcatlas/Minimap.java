@@ -128,7 +128,8 @@ final class Minimap {
     /** Verdadeiro enquanto a tela de depuração (F3) está aberta. */
     private static boolean debugShown(Minecraft mc) {
         try {
-            return mc.getDebugOverlay().showDebugScreen();
+            // only the F3 screen itself: showDebugScreen() is also true when any debug entry (fps, coordinates...) is pinned on, which hid the minimap
+            return mc.debugEntries.isOverlayVisible();
         } catch (Throwable t) {
             return false;
         }
