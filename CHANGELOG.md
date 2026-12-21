@@ -1,3 +1,8 @@
+## 1.9.4
+
+- Video export is much faster (a 1:55 clip at 1080p and 60 fps went from 123 s to 76 s): each frame is copied from the graphics card in one go instead of pixel by pixel (Minecraft 1.21.11), and the 3D world and the blurred background behind the map are not drawn while exporting
+- A summary of where the export spent its time is written to the game log when it ends
+
 ## 1.9.3
 
 - Video export: the Start button now responds to clicks (it was ignored)

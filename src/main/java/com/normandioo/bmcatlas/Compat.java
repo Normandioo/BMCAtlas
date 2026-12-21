@@ -97,9 +97,32 @@ final class Compat {
         return mc.getMainRenderTarget();
     }
 
-    /** Reads the frame in the main target, asynchronously (the GPU copies it). The consumer owns the image and must close it. */
-    static void grabFrame(Minecraft mc, java.util.function.Consumer<com.mojang.blaze3d.platform.NativeImage> done) {
-        net.minecraft.client.Screenshot.takeScreenshot(mainTarget(mc), done);
+    /** A captured frame: ints 0xAABBGGRR (the alpha may be anything), top row first. */
+    interface Pixels {
+        void accept(int[] abgr, int w, int h);
+    }
+
+    /**
+     * Reads the frame in the main target, asynchronously (the GPU copies it). As the game's Screenshot.takeScreenshot does, but
+     * copying whole rows: that one goes pixel by pixel on the game thread, several ms per frame.
+     */
+    static void grabFrame(Minecraft mc, Pixels done) {
+        com.mojang.blaze3d.pipeline.RenderTarget target = mainTarget(mc);
+        com.mojang.blaze3d.textures.GpuTexture texture = target.getColorTexture();
+        int w = target.width, h = target.height;
+        if (texture == null || texture.getFormat().pixelSize() != 4) throw new IllegalStateException("unexpected main target");
+        var device = com.mojang.blaze3d.systems.RenderSystem.getDevice();
+        var buffer = device.createBuffer(() -> "BMC Atlas frame", com.mojang.blaze3d.buffers.GpuBuffer.USAGE_COPY_DST | com.mojang.blaze3d.buffers.GpuBuffer.USAGE_MAP_READ, 4L * w * h);
+        device.createCommandEncoder().copyTextureToBuffer(texture, buffer, 0, () -> {
+            Perf.begin("copy frame");
+            int[] px = new int[w * h];
+            try (buffer; var view = device.createCommandEncoder().mapBuffer(buffer, true, false)) {
+                java.nio.IntBuffer in = view.data().order(java.nio.ByteOrder.nativeOrder()).asIntBuffer();
+                for (int y = 0; y < h; y++) in.get((h - 1 - y) * w, px, y * w, w);   // the GPU gives the bottom row first
+            }
+            Perf.end("copy frame");
+            done.accept(px, w, h);
+        }, 0);
     }
 
     /**
@@ -109,10 +132,5 @@ final class Compat {
      */
     static void afterFrame(Minecraft mc, Runnable task) {
         mc.schedule(task);
-    }
-
-    /** All the pixels in one array, as stored (ABGR), row by row. */
-    static int[] pixels(com.mojang.blaze3d.platform.NativeImage image) {
-        return image.getPixelsABGR();
     }
 }

@@ -22,6 +22,11 @@ public class BmcAtlasClient implements ClientModInitializer {
     /** Ticks left before the "press N" hint over the hotbar, counted in the world; 0 = none pending. */
     private int hintIn;
 
+    /** Whether the map on screen is exporting a video (for the mixin that then skips the 3D world). */
+    public static boolean exportingVideo() {
+        return Compat.screen(net.minecraft.client.Minecraft.getInstance()) instanceof MapScreen m && m.exportBusy();
+    }
+
     @Override
     public void onInitializeClient() {
         KeyMapping.Category category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "main"));

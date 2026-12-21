@@ -165,10 +165,22 @@ final class Compat {
         return null;
     }
 
-    /** Reads the frame in the main target, asynchronously (the GPU copies it). The consumer owns the image and must close it. */
-    static void grabFrame(Minecraft mc, java.util.function.Consumer<com.mojang.blaze3d.platform.NativeImage> done) {
+    /** A captured frame: ints 0xAABBGGRR (the alpha may be anything), top row first. */
+    interface Pixels {
+        void accept(int[] abgr, int w, int h);
+    }
+
+    /** Reads the frame in the main target, asynchronously (the GPU copies it). Through the game's own screenshot (slower than 1.21.11's copy by rows). */
+    static void grabFrame(Minecraft mc, Pixels done) {
         com.mojang.blaze3d.pipeline.RenderTarget target = mainTarget(mc);
-        if (target != null) net.minecraft.client.Screenshot.takeScreenshot(target, done);
+        if (target != null) net.minecraft.client.Screenshot.takeScreenshot(target, img -> {
+            int[] px;
+            int w = img.getWidth(), h = img.getHeight();
+            try (img) {
+                px = img.getPixelsABGR();
+            }
+            done.accept(px, w, h);
+        });
     }
 
     /**
@@ -177,10 +189,5 @@ final class Compat {
      */
     static void afterFrame(Minecraft mc, Runnable task) {
         mc.schedule(task);
-    }
-
-    /** All the pixels in one array, as stored (ABGR), row by row. */
-    static int[] pixels(com.mojang.blaze3d.platform.NativeImage image) {
-        return image.getPixelsABGR();
     }
 }
