@@ -358,6 +358,8 @@ abstract class MapEditor extends MapPanels {
     boolean exportDialog;
     private volatile String ffmpegFound;
     private volatile boolean ffmpegSearching;
+    /** The H.264 encoder the export uses with the ffmpeg found (the graphics card's when it works, else the CPU's). */
+    private volatile String ffmpegCodec;
 
     /** Whether an export is running (the screen then shows only the video being made). */
     boolean exportBusy() {
@@ -368,7 +370,9 @@ abstract class MapEditor extends MapPanels {
         ffmpegSearching = true;
         String pref = Prefs.get().ffmpegPath;
         Thread t = new Thread(() -> {
-            ffmpegFound = FfmpegEncoder.find(pref);
+            String found = FfmpegEncoder.find(pref);
+            ffmpegCodec = found == null ? null : FfmpegEncoder.fastest(found);
+            ffmpegFound = found;
             ffmpegSearching = false;
         }, "bmcatlas-ffmpeg-search");
         t.setDaemon(true);
@@ -396,7 +400,7 @@ abstract class MapEditor extends MapPanels {
             lines.add(exp.message);
             for (Path p : exp.outputs) lines.add("  " + p.getFileName());
         } else {
-            lines.add(ffmpegSearching ? "Looking for ffmpeg..." : ffmpegFound != null ? "Encoder: ffmpeg (" + ffmpegFound + ")"
+            lines.add(ffmpegSearching ? "Looking for ffmpeg..." : ffmpegFound != null ? "Encoder: ffmpeg " + ffmpegCodec + " (" + ffmpegFound + ")"
                     : "ffmpeg not found: PNG frames, with the command to join them");
             long total = 0;
             for (ExportPlan.Pass p : passes) {
@@ -441,12 +445,19 @@ abstract class MapEditor extends MapPanels {
         }));
         hits.set(hits.size() - 1, new Hit(bx, by, pw, 16, hits.get(hits.size() - 1).action(), "Where ffmpeg.exe is, if it is not found by itself"));
         int sw = font.width("Start") + 12;
-        textButton(g, x + w - 8 - 50 - 4 - sw, by, sw, 16, "Start", mouseX, mouseY, !ffmpegSearching && !passes.isEmpty(), () -> {
-            exportDialog = false;
-            viewCam = false;
-            exp = new VideoExport(e, ffmpegFound);
-            if (!exp.running()) exportDialog = true;
-        });
+        // not textButton: that one is clickable only inside the last scroll area drawn, which is somewhere else here
+        int sx = x + w - 8 - 50 - 4 - sw;
+        if (!ffmpegSearching && !passes.isEmpty()) {
+            textButtonFixed(g, sx, by, sw, 16, "Start", mouseX, mouseY, () -> {
+                exportDialog = false;
+                viewCam = false;
+                exp = new VideoExport(e, ffmpegFound, ffmpegCodec);
+                if (!exp.running()) exportDialog = true;
+            });
+        } else {
+            bevel(g, sx, by, sw, 16, false, false);
+            g.drawString(font, "Start", sx + 6, by + 4, COL_DIM, false);
+        }
         textButtonFixed(g, x + w - 8 - 50, by, 50, 16, "Close", mouseX, mouseY, () -> exportDialog = false);
     }
 

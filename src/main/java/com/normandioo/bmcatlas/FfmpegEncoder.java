@@ -26,20 +26,53 @@ import java.util.stream.Stream;
  */
 final class FfmpegEncoder implements VideoEncoder {
     private final String exe;
+    private final String codec;
     private Process process;
     private OutputStream in;
     private Path out;
     private final Deque<String> errLines = new ArrayDeque<>();
 
-    FfmpegEncoder(String exe) {
+    FfmpegEncoder(String exe, String codec) {
         this.exe = exe;
+        this.codec = codec == null ? "libx264" : codec;
     }
 
-    /** The command line (a list of arguments, no shell). */
+    /** The H.264 encoders to try, fastest first: the graphics card's, then the CPU's. */
+    static final List<String> CODECS = List.of("h264_nvenc", "h264_qsv", "h264_amf", "libx264");
+
+    /** The command line (a list of arguments, no shell), for the CPU encoder. */
     static List<String> args(String exe, int w, int h, int fps, Path out) {
-        return List.of(exe, "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", w + "x" + h, "-r", String.valueOf(fps), "-i", "-",
-                "-an", "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
-                out.toString());
+        return args(exe, w, h, fps, out, "libx264");
+    }
+
+    /** The command line for an encoder of CODECS: all give about the same quality as x264 at crf 18. */
+    static List<String> args(String exe, int w, int h, int fps, Path out, String codec) {
+        List<String> a = new ArrayList<>(List.of(exe, "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", w + "x" + h, "-r", String.valueOf(fps), "-i", "-", "-an", "-c:v", codec));
+        a.addAll(switch (codec) {
+            case "h264_nvenc" -> List.of("-preset", "p4", "-rc", "vbr", "-cq", "19", "-b:v", "0");
+            case "h264_qsv" -> List.of("-preset", "veryfast", "-global_quality", "19");
+            case "h264_amf" -> List.of("-quality", "speed", "-rc", "cqp", "-qp_i", "19", "-qp_p", "19");
+            default -> List.of("-preset", "veryfast", "-crf", "18");
+        });
+        a.addAll(List.of("-pix_fmt", "yuv420p", "-movflags", "+faststart", out.toString()));
+        return a;
+    }
+
+    /** The first encoder of CODECS that really encodes a tiny test video on this computer (it needs the card and its driver). Takes a moment: off the game thread. */
+    static String fastest(String exe) {
+        for (String codec : CODECS) {
+            if (codec.equals("libx264")) break;
+            try {
+                Process p = new ProcessBuilder(exe, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=black:s=256x256:d=0.2",
+                        "-c:v", codec, "-f", "null", "-").redirectErrorStream(true).start();
+                p.getInputStream().readAllBytes();
+                if (p.waitFor(15, TimeUnit.SECONDS) && p.exitValue() == 0) return codec;
+                p.destroyForcibly();
+            } catch (IOException | InterruptedException | RuntimeException e) {
+                // not this one
+            }
+        }
+        return "libx264";
     }
 
     /** Where ffmpeg may be, in order: the settings' path, each PATH folder, the usual install places, the WinGet packages. */
@@ -107,7 +140,7 @@ final class FfmpegEncoder implements VideoEncoder {
     public void start(int w, int h, int fps, Path out) throws IOException {
         this.out = out;
         Files.createDirectories(out.getParent());
-        process = new ProcessBuilder(args(exe, w, h, fps, out)).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+        process = new ProcessBuilder(args(exe, w, h, fps, out, codec)).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
         in = new BufferedOutputStream(process.getOutputStream(), 1 << 20);
         Thread err = new Thread(() -> drain(process.getErrorStream()), "bmcatlas-ffmpeg-log");   // ffmpeg stalls if nobody reads this
         err.setDaemon(true);
