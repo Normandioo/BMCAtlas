@@ -1,3 +1,8 @@
+## 1.9.3
+
+- Video export: the Start button now responds to clicks (it was ignored)
+- Video export uses the graphics card's H.264 encoder when it works (NVIDIA, Intel or AMD, tested with a tiny video first), otherwise the CPU's x264 with the faster "veryfast" preset; the dialog shows which one is used
+
 ## 1.9.2
 
 - Fixed the minimap not showing for players who keep a debug entry (fps, coordinates...) pinned on the screen: it now hides only while the F3 screen itself is open

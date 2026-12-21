@@ -57,7 +57,10 @@ final class VideoExport {
     /** Set from the capture's thread when it fails there; the game thread then stops the export. */
     private volatile String asyncFailure;
 
-    VideoExport(ReplayEditor ed, String ffmpeg) {
+    private final String codec;
+
+    VideoExport(ReplayEditor ed, String ffmpeg, String codec) {
+        this.codec = codec;
         this.ed = ed;
         this.fps = ed.project.fps;
         this.ffmpeg = ffmpeg;
@@ -214,7 +217,7 @@ final class VideoExport {
         y0 = (fbH - oh) / 2;
         boolean mp4 = ffmpeg != null;
         Path out = outDir.resolve(p.name() + "_" + stamp + (mp4 ? ".mp4" : "_frames"));
-        worker = new EncodeWorker(mp4 ? new FfmpegEncoder(ffmpeg) : new PngEncoder());
+        worker = new EncodeWorker(mp4 ? new FfmpegEncoder(ffmpeg, codec) : new PngEncoder());
         worker.start(ow, oh, fps, out);
         k = 0;
         settle = new Settle();
